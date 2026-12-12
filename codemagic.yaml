@@ -1,0 +1,133 @@
+workflows:
+  universal-apple-apps:
+    name: Build iOS IPA & Universal Mac App
+    max_build_duration: 30
+    environment:
+      xcode: latest
+    scripts:
+      - name: Build iOS IPA (All iPhones, iPads & M1-M4 Macs)
+        script: |
+          mkdir -p UNISOFT_iOS
+          cat << 'EOF' > UNISOFT_iOS/AppDelegate.swift
+          import UIKit
+          import WebKit
+
+          @main
+          class AppDelegate: UIResponder, UIApplicationDelegate {
+              var window: UIWindow?
+              func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+                  window = UIWindow(frame: UIScreen.main.bounds)
+                  window?.rootViewController = WebViewController()
+                  window?.makeKeyAndVisible()
+                  return true
+              }
+          }
+
+          class WebViewController: UIViewController {
+              override func viewDidLoad() {
+                  super.viewDidLoad()
+                  view.backgroundColor = .white
+                  let config = WKWebViewConfiguration()
+                  config.websiteDataStore = .default()
+                  let webView = WKWebView(frame: .zero, configuration: config)
+                  webView.translatesAutoresizingMaskIntoConstraints = false
+                  view.addSubview(webView)
+                  NSLayoutConstraint.activate([
+                      webView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+                      webView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+                      webView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+                      webView.trailingAnchor.constraint(equalTo: view.trailingAnchor)
+                  ])
+                  if let url = URL(string: "https://www.tblerp.online/Account/Login") {
+                      webView.load(URLRequest(url: url))
+                  }
+              }
+          }
+          EOF
+
+          cat << 'EOF' > project_ios.yml
+          name: UNISOFT_iOS
+          options:
+            bundleIdPrefix: com.unisoft
+          targets:
+            UNISOFT_iOS:
+              type: application
+              platform: iOS
+              deploymentTarget: "12.0"
+              sources: [UNISOFT_iOS]
+              settings:
+                base:
+                  PRODUCT_NAME: "UNISOFT Nexus ERP"
+                  TARGETED_DEVICE_FAMILY: "1,2"
+                  GENERATE_INFOPLIST_FILE: YES
+                  INFOPLIST_KEY_UIRequiresFullScreen: YES
+                  INFOPLIST_KEY_UILaunchScreen_Generation: YES
+                  CODE_SIGNING_ALLOWED: NO
+                  CODE_SIGNING_REQUIRED: NO
+          EOF
+
+          brew install xcodegen
+          xcodegen generate --spec project_ios.yml
+          xcodebuild -project UNISOFT_iOS.xcodeproj -scheme UNISOFT_iOS -configuration Release -sdk iphoneos CODE_SIGNING_ALLOWED=NO build
+          mkdir -p Payload
+          cp -r ~/Library/Developer/Xcode/DerivedData/*/Build/Products/Release-iphoneos/*.app Payload/
+          zip -r UNISOFT_ERP_iOS.ipa Payload
+
+      - name: Build Universal Mac App (Intel & M1-M4 Macs)
+        script: |
+          mkdir -p UNISOFT_Mac
+          cat << 'EOF' > UNISOFT_Mac/main.swift
+          import Cocoa
+          import WebKit
+
+          class AppDelegate: NSObject, NSApplicationDelegate {
+              var window: NSWindow!
+              func applicationDidFinishLaunching(_ notification: Notification) {
+                  let rect = NSRect(x: 0, y: 0, width: 1200, height: 800)
+                  window = NSWindow(contentRect: rect, styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+                  window.center()
+                  window.title = "UNISOFT Nexus ERP"
+                  let webView = WKWebView(frame: rect)
+                  if let url = URL(string: "https://www.tblerp.online/Account/Login") {
+                      webView.load(URLRequest(url: url))
+                  }
+                  window.contentView = webView
+                  window.makeKeyAndOrderFront(nil)
+              }
+              func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+          }
+
+          let app = NSApplication.shared
+          let delegate = AppDelegate()
+          app.delegate = delegate
+          app.run()
+          EOF
+
+          cat << 'EOF' > project_mac.yml
+          name: UNISOFT_Mac
+          options:
+            bundleIdPrefix: com.unisoft
+          targets:
+            UNISOFT_Mac:
+              type: application
+              platform: macOS
+              deploymentTarget: "11.0"
+              sources: [UNISOFT_Mac]
+              settings:
+                base:
+                  PRODUCT_NAME: "UNISOFT Nexus ERP"
+                  ARCHS: "arm64 x86_64"
+                  ONLY_ACTIVE_ARCH: NO
+                  GENERATE_INFOPLIST_FILE: YES
+                  CODE_SIGNING_ALLOWED: NO
+                  CODE_SIGNING_REQUIRED: NO
+          EOF
+
+          xcodegen generate --spec project_mac.yml
+          xcodebuild -project UNISOFT_Mac.xcodeproj -scheme UNISOFT_Mac -configuration Release -sdk macosx ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO build
+          cd ~/Library/Developer/Xcode/DerivedData/*/Build/Products/Release/
+          zip -r $CM_BUILD_DIR/UNISOFT_ERP_Mac_Universal.zip "UNISOFT Nexus ERP.app"
+
+    artifacts:
+      - UNISOFT_ERP_iOS.ipa
+      - UNISOFT_ERP_Mac_Universal.zip
